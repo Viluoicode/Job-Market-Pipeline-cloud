@@ -1,6 +1,6 @@
 """Glue (PySpark) — Silver -> Gold.
 
-Reads typed Silver Parquet for one ``snapshot_date`` and writes five Gold marts as Apache Iceberg
+Reads typed Silver Parquet for one ``snapshot_date`` and writes six Gold marts as Apache Iceberg
 tables (database ``--iceberg_database``, data under ``s3://<lake>/gold_iceberg/``):
 
   * ``fact_job_posting`` — one row per ACTIVE posting, deduplicated cross-source by content
@@ -16,6 +16,8 @@ tables (database ``--iceberg_database``, data under ``s3://<lake>/gold_iceberg/`
     (dictionary ``SKILLS``) and the salary the ATS published as data. Feeds search and matching.
   * ``skill_demand``     — per role family (NULL = all postings) and skill: postings, companies,
     share and rank.
+  * ``skill_dictionary`` — the skill matcher itself: canonical name, category and regex, so readers
+    can find the same skills in other text (Job Market Radar's CV matching).
 
 Each table is partitioned by ``snapshot_date`` and each day is replaced in one atomic commit, so a
 reader sees the previous version or the new one, never half a day. The job records the new
@@ -244,12 +246,20 @@ def _literal_prefix(alias: str) -> str:
     return "".join(out)
 
 
+def skill_pattern(aliases) -> str:
+    """The one regex of a skill: any alias between token boundaries, matched case-insensitively.
+
+    Published as ``skill_dictionary.pattern`` so readers (Job Market Radar) match CVs exactly as
+    postings are matched here. Keep it within the syntax .NET and Java share with Python re.
+    """
+    return f"(?<![a-z0-9+#])(?:{'|'.join(aliases)})(?![a-z0-9+#])"
+
+
 # One regex per skill, gated by its aliases' literal prefixes: most postings mention a handful of
 # the skills, so a substring test skips almost every regex (a single 83-way alternation was ~50x
 # slower because every text position tried every branch).
 _SKILL_MATCHERS = [
-    (name, tuple(_literal_prefix(a) for a in aliases),
-     re.compile(f"(?<![a-z0-9+#])(?:{'|'.join(aliases)})(?![a-z0-9+#])", re.IGNORECASE))
+    (name, tuple(_literal_prefix(a) for a in aliases), re.compile(skill_pattern(aliases), re.IGNORECASE))
     for name, _, aliases in SKILLS
 ]
 
@@ -443,6 +453,18 @@ def build_skill_demand(job_detail: DataFrame, fact: DataFrame, roles_df: DataFra
     )
 
 
+def build_skill_dictionary(spark: SparkSession, snapshot_date: str) -> DataFrame:
+    """skill_dictionary: the SKILLS this run matched with, one row per canonical skill.
+
+    ``pattern`` is the exact regex used for job_detail.skills (case-insensitive, applied to the title
+    plus the first SKILL_TEXT_LIMIT characters of the description). Readers that match other text, such
+    as a CV, use it so a skill means the same on both sides.
+    """
+    rows = [(name, category, skill_pattern(aliases)) for name, category, aliases in SKILLS]
+    return (spark.createDataFrame(rows, schema="skill string, category string, pattern string")
+            .withColumn("snapshot_date", F.lit(snapshot_date).cast("date")))
+
+
 ICEBERG_CATALOG = "glue_catalog"   # Spark catalog name configured by the Glue job's --conf
 
 # Each commit writes a new metadata.json. Keep only the newest ones; snapshot expiry below cleans
@@ -625,10 +647,13 @@ def main() -> None:
         print(f"    skill #{row['skill_rank']} {row['skill']:<14} {row['job_count']} postings ({row['share_pct']}%), "
               f"{row['company_count']} companies")
 
+    # ---- skill_dictionary (the matcher behind job_detail.skills, for readers that match CVs) ---
+    dictionary = build_skill_dictionary(spark, snapshot_date)
+
     # ---- publish: one atomic Iceberg commit per table, then the version record --------------
     marts = [(f"{ICEBERG_CATALOG}.{args['iceberg_database']}.{name}", df) for name, df in
              (("fact_job_posting", fact), ("demand_by_role", demand), ("role_opportunity", opportunity),
-              ("job_detail", detail), ("skill_demand", skill_demand))]
+              ("job_detail", detail), ("skill_demand", skill_demand), ("skill_dictionary", dictionary))]
     record = publish_iceberg(marts, run_id=run_id, snapshot_date=snapshot_date)
     # Written last: Step Functions publishes completion only from this record.
     s3.put_object(Bucket=bucket, Key=f"state/gold_iceberg/run_id={run_id}.json",

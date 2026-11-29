@@ -10,6 +10,7 @@ Rows are tuples in ``conftest.BRONZE_COLUMNS`` order, built via the ``bronze`` f
 """
 
 import hashlib
+import re
 
 import bronze_to_silver as b2s
 import pytest
@@ -208,6 +209,25 @@ def test_every_skill_has_a_category_and_a_unique_name():
     names = [name for name, _, _ in s2g.SKILLS]
     assert len(names) == len(set(names))
     assert set(s2g.SKILL_CATEGORY) == set(names)
+
+
+def test_skill_dictionary_publishes_the_regex_job_detail_uses(spark):
+    rows = s2g.build_skill_dictionary(spark, SNAPSHOT).collect()
+    assert len(rows) == len(s2g.SKILLS)
+    assert {r.skill for r in rows} == set(s2g.SKILL_CATEGORY)
+    assert all(r.category == s2g.SKILL_CATEGORY[r.skill] and str(r.snapshot_date) == SNAPSHOT for r in rows)
+    published = {r.skill: re.compile(r.pattern, re.IGNORECASE) for r in rows}
+    samples = ["Java and JavaScript", "NoSQL, MySQL and SQL", "Python, Go, or Rust", "C# and .NET Core, ASP.NET",
+               "helm charts on k8s", "git and GitHub Actions", "react quickly to incidents", "SPARK and KAFKA"]
+    for text in samples:   # the published regexes alone reproduce extract_skills (no employer in these)
+        assert sorted(name for name, regex in published.items() if regex.search(text)) == s2g.extract_skills("", text)
+
+
+def test_skill_patterns_use_syntax_other_regex_engines_share():
+    # Readers compile these in .NET (Radar) and Spark uses Java: no Python-only constructs.
+    for name, _, aliases in s2g.SKILLS:
+        pattern = s2g.skill_pattern(aliases)
+        assert not re.search(r"\(\?P[<=]|\\[AZz]\b|\(\?[aLu]", pattern), name
 
 
 DETAIL_ROWS = [
