@@ -66,6 +66,7 @@ locals {
           { Variable = "$.gold.record.tables.role_opportunity.snapshot_id", IsPresent = true },
           { Variable = "$.gold.record.tables.job_detail.snapshot_id", IsPresent = true },
           { Variable = "$.gold.record.tables.skill_demand.snapshot_id", IsPresent = true },
+          { Variable = "$.gold.record.tables.skill_dictionary.snapshot_id", IsPresent = true },
         ]
         Next = "BuildCompletion"
       }]

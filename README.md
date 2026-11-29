@@ -120,7 +120,8 @@ S3: the Gold tables and the completion marker that pins one version of each.
       ▼
  Bronze ─► Silver ─► Gold (Iceberg on S3)
                      fact_job_posting, job_detail,
-                     skill_demand, demand_by_role
+                     skill_demand, demand_by_role,
+                     skill_dictionary
       │
       ▼
  state/pipeline/latest.json  ─────────────────►  Radar.Loader
@@ -145,12 +146,12 @@ Two rules keep the repositories independent:
 - Radar never reads Gold files directly and cannot write to the lake: it assumes the same
   read-only role as the dashboard. Why: Radar's ADR 001.
 
-**Example: a CV upload (planned for Radar's Sprint 3).** The request never reaches this pipeline;
-the postings it needs are already in Postgres. After each load, Radar stores a Bedrock embedding of
-every posting's `description` (from `job_detail`). The API embeds the CV text with the same model,
-combines vector similarity with keyword search, and compares the CV's skills with each posting's
-`skills`, which come from this pipeline's dictionary. It answers with the best postings, their
-original `apply_url`, and the skills the CV lacks.
+**Example: a CV upload (Radar's Sprint 3).** The request never reaches this pipeline; the postings
+it needs are already in Postgres. Each night Radar's export embeds new postings (title, company,
+skills and the start of `job_detail.description`) with Bedrock. A CV is embedded with the same
+model, ranked by vector similarity combined with full-text search, and its skills are found with
+the regexes this pipeline publishes in `skill_dictionary`, the ones behind each posting's `skills`.
+The answer is the best postings, their original `apply_url`, and the skills the CV lacks.
 
 ## Tech stack
 

@@ -190,6 +190,7 @@ The date boundary is UTC. For example, a run at 01:00 on 17 September in UTC+7 s
 | `role_opportunity` | One configured role family per snapshot | Rank demand and expose remote share and top employer |
 | `job_detail` | One `fact_job_posting` row | Description, dictionary-matched skills and the salary the source published, for search and CV matching |
 | `skill_demand` | One role family (or all postings) and skill per snapshot | Rank skills by postings, with company count and share |
+| `skill_dictionary` | One canonical skill per snapshot | The regex behind `job_detail.skills`, so readers match other text (CVs) the same way |
 
 Each posting belongs to at most one title-based role family (first match by priority; see
 [data-dictionary.md](data-dictionary.md#role-families--nhóm-role)), so role counts add up. These marts describe the configured

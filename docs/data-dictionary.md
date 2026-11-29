@@ -11,6 +11,7 @@
 | `role_opportunity` | One role family per snapshot | Demand rank, `remote_pct` and `remote_unknown_pct` (both shares of all postings), top company; not personal fit |
 | `job_detail` | One `fact_job_posting` row (same `job_id`, `snapshot_date`) | Role family (as in `demand_by_role`, NULL if none), description, skills and published salary, for search and CV matching. See [Skills](#skills--kỹ-năng) and [Salary](#salary--lương) |
 | `skill_demand` | One role family (NULL = all postings) + skill per snapshot | Postings and companies naming the skill, share and rank |
+| `skill_dictionary` | One canonical skill per snapshot | The matcher behind `job_detail.skills`: name, category and regex, so other text (a CV) is matched the same way |
 
 ## Key fields / Trường quan trọng
 
@@ -58,6 +59,14 @@ xem ở link gốc.
 | `category` | `language`, `framework`, `cloud`, `devops`, `database`, `data`, `analytics`, `ml`, `practice` |
 | `job_count` / `company_count` | Distinct postings / companies in the scope naming the skill |
 | `posting_total` / `share_pct` | Postings in the scope / `job_count` as a percentage of it |
+
+| `skill_dictionary` field | Meaning |
+| --- | --- |
+| `skill`, `category` | Canonical name and category, as in `job_detail.skills` and `skill_demand` |
+| `pattern` | The skill's full regex: its aliases between token boundaries. Apply it case-insensitively to the title plus the first 20,000 characters of the text. It uses only syntax that Python, Java and .NET share |
+
+The employer rule above is not in the table: it needs the posting's company, so it applies to
+postings only.
 
 ## Salary / Lương
 
@@ -172,4 +181,5 @@ Job Market Radar đọc Gold qua marker và Athena với reader role chỉ đọ
 | `job_detail` | `job_id`, `snapshot_date`, `role`, `description`, `skills`, `salary_min`, `salary_max`, `salary_currency`, `salary_interval`, `salary_range_plausible` |
 | `skill_demand` | `snapshot_date`, `role`, `skill`, `category`, `skill_rank`, `job_count`, `company_count`, `posting_total`, `share_pct` |
 | `demand_by_role` | `snapshot_date`, `role`, `job_count` |
-| Completion marker | `run_id`, `snapshot_date`, `iceberg_snapshots.<table>.snapshot_id` for the four tables above |
+| `skill_dictionary` | `snapshot_date`, `skill`, `category`, `pattern` |
+| Completion marker | `run_id`, `snapshot_date`, `iceberg_snapshots.<table>.snapshot_id` for the five tables above |
